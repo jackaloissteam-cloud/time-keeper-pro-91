@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { calcTotals, defaultSettings, parseTimeRange, previousMonth, type Entry } from "./timesheet";
+import { calcTotals, defaultSettings, isFinalTimeRange, parseTimeRange, previousMonth, type Entry } from "./timesheet";
 
 const entry = (start: string, end: string): Entry => ({
   id: start,
@@ -45,4 +45,10 @@ test("parseTimeRange akzeptiert Punkt als Minuten-Trennzeichen", () => {
   assert.deepEqual(parseTimeRange("9.15-15.25"), { start: "09:15", end: "15:25" });
   assert.deepEqual(parseTimeRange("7,30-15"), { start: "07:30", end: "15:00" });
   assert.deepEqual(parseTimeRange("9.15 – 15.25"), { start: "09:15", end: "15:25" });
+});
+
+test("Endzeit ohne Minuten wird noch nicht übernommen (12 → 12.15 möglich)", () => {
+  assert.equal(isFinalTimeRange("9.00-12"), false);
+  assert.equal(isFinalTimeRange("9.00-12.1"), false);
+  assert.equal(isFinalTimeRange("9.00-12.15"), true);
 });

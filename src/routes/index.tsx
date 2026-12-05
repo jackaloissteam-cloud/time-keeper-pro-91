@@ -806,6 +806,14 @@ function TimeRangeInput({
     }
   };
 
+  // Falscheingabe zurücksetzen: Feld leeren, gespeicherte Zeit entfernen,
+  // Fokus bleibt im Feld, damit direkt neu getippt werden kann.
+  const clearDraft = () => {
+    setDraft("");
+    if (entry.start || entry.end) onCommit("", "");
+    requestAnimationFrame(() => ref.current?.focus());
+  };
+
   // Handy-Tastaturen haben oft kein "-": dieses Feld fügt das Trennzeichen ein.
   const addSeparator = () => {
     const el = ref.current;
@@ -855,6 +863,27 @@ function TimeRangeInput({
         }}
         className="h-9 min-w-0"
       />
+      {draft && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            separatorTouched.current = true;
+            clearDraft();
+            setTimeout(() => {
+              separatorTouched.current = false;
+            }, 500);
+          }}
+          onClick={clearDraft}
+          title="Zeit löschen"
+          aria-label={`Arbeitszeit ${dayLabel(entry.date)} löschen`}
+          className="h-9 w-9 shrink-0 text-muted-foreground"
+        >
+          <X className="size-4" />
+        </Button>
+      )}
       <Button
         ref={separatorRef}
         type="button"
