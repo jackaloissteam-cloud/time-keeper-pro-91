@@ -17,19 +17,20 @@ export type Database = {
       timesheet_months: {
         Row: {
           employee: string
-          entries: Json
+          entries: NonNullable<Json>
           month: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           employee?: string
-          entries?: Json
+          entries?: NonNullable<Json>
           month: string
           updated_at?: string
         }
         Update: {
           employee?: string
-          entries?: Json
+          entries?: NonNullable<Json>
           month?: string
           updated_at?: string
         }
@@ -43,6 +44,7 @@ export type Database = {
           overtime_rate: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           base_rate?: number
           cap_hours?: number
