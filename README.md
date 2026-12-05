@@ -11,9 +11,14 @@ Eine browserbasierte Monatsvorlage zum Erfassen von Arbeitszeiten, Pausen und Be
 ### Zeiterfassung
 - **Kalenderbasierte Eingabe:** Für jeden Monat werden die Tage 1 bis 30/31 vorgegeben, inklusive Wochentagsanzeige und Wochenend-Hervorhebung.
 - **Automatische Stundenberechnung:** Beginn, Ende und Pause werden pro Tag in Dezimalstunden umgerechnet; Nacht- und Schichten über Mitternacht werden korrekt verrechnet.
-- **Mobil optimierte Zeiteingabe:** Auf dem Handy genügt ein einziges Bereichsfeld pro Tag – z. B. `9-15`, `9-15`, `7:30-15` oder die reine Zifferneingabe `915` (09:00–15:00) mit separatem Trennzeichen-Button (–). Das Feld ist rein numerisch, Autokorrektur ist deaktiviert, iOS zoomt nicht.
-- **Pausen und Bemerkungen:** Pro Tag erfassbar, inklusive Reset-Button, mit dem sich eine fehlerhafte Eingabe einzelner Tage vollständig löschen lässt.
+- **Mobil optimierte Zeiteingabe:** Auf dem Handy genügt ein einziges Bereichsfeld pro Tag – z. B. `9-15`, `9.15-15.25`, `9,15-15,25`, `9:00-15:25` oder die reine Zifferneingabe `915` (09:00–15:00). Fehlt auf der Tastatur das „-“, fügt der Button **–** neben dem Feld das Trennzeichen ein. Die Endzeit wird erst übernommen, wenn die Minuten getippt sind (`12` → `12.15` ist direkt möglich).
+- **Falscheingabe löschen:** Das **×** im Zeitfeld leert die Zeit sofort; das Feld bleibt aktiv, sodass direkt neu getippt werden kann.
+- **Pausen und Bemerkungen:** Pausen werden **immer manuell** eingetragen – es gibt keine automatischen Abzüge oder Vorschläge; kurze Einsätze haben keine Pause. Pro Tag erfassbar, inklusive Reset-Button, mit dem sich eine fehlerhafte Eingabe einzelner Tage vollständig löschen lässt.
 - **Mitarbeiterfeld optional:** Das Feld „Mitarbeiter" bleibt standardmäßig leer und wird nicht vorausgefüllt. Keine Firmen- oder persönlichen Daten in der Vorlage.
+
+### Vormonat & Übertrag
+- **Vormonatsübersicht:** Gesamtstunden, Überstunden und Auszahlung des Vormonats werden angezeigt.
+- **Überstunden übertragen:** Per Klick werden die Überstunden des Vormonats in den aktuellen Monat übernommen, oder ein Übertrag wird manuell eingetragen. Der Übertrag zählt zur 43-Stunden-Grenze und ist in Backup und PDF enthalten.
 
 ### Speichern, Monate, Suche
 - **Mehrere Monate speichern:** Erfasste Daten werden im Browser (`localStorage`) pro Monat gespeichert und über ein Dropdown-Menü umgeschaltet. Beim Monatswechsel werden laufende Eingaben gesichert.
@@ -23,7 +28,7 @@ Eine browserbasierte Monatsvorlage zum Erfassen von Arbeitszeiten, Pausen und Be
 
 ### Export & Druck
 - **Excel-Export:** Download der aktuellen Monatsvorlage als `.xlsx` mit allen Tagen, Summen, Stundenaufteilung und Vergütung.
-- **PDF-Export:** Druckfertiges, übersichtliches A4-PDF mit Arbeitszeiten, Pausen, Stundenübersicht, Stundenaufteilung und Vergütungsberechnung – auch für einen über die Suche ausgewählten Monat.
+- **PDF-Export:** Druckfertiges, übersichtliches A4-PDF mit Arbeitszeiten, Pausen, Stundenübersicht, Stundenaufteilung, Übertrag, Vergütungsberechnung und Unterschriftszeilen (Mitarbeiter/Vorgesetzter) – auch für einen über die Suche ausgewählten Monat.
 - **Druckansicht:** Die Monatsübersicht passt auf eine DIN-A4-Seite (Hochformat).
 
 ---
@@ -51,8 +56,8 @@ Eine browserbasierte Monatsvorlage zum Erfassen von Arbeitszeiten, Pausen und Be
 ### 1. Repository klonen
 
 ```bash
-git clone <REPO-URL>
-cd tanstack_start_ts
+git clone https://github.com/jackaloissteam-cloud/time-keeper-pro-91.git
+cd time-keeper-pro-91
 ```
 
 ### 2. Abhängigkeiten installieren
@@ -83,7 +88,7 @@ Die App läuft danach unter <http://localhost:8080>. Ist der Port belegt, schlä
 bun test src/lib        # bzw. npx node --test src/lib/*.test.ts
 ```
 
-Getestet werden die Suchlogik (Umlaute, Verlauf, Treffer) und die Backup-Validierung (Struktur, Monate, fehlende Monate werden ergänzt, befüllte nie überschrieben).
+Getestet werden die Zeiteingabe (`9.15-15.25`, `9,15-15,25`), die 43-Stunden-Regel, der Vormonatsübertrag, die Suchlogik (Umlaute, Verlauf, Treffer) und die Backup-Validierung (Struktur, Monate, fehlende Monate werden ergänzt, befüllte nie überschrieben).
 
 ### 5. Produktions-Build erstellen und testen
 
@@ -121,7 +126,7 @@ Die Vergütung erfolgt auf Basis eines gestaffelten Stundensatzes mit einer Kapp
 ### Formeln
 
 - **Arbeitszeit pro Tag (Std):** `(Ende − Beginn) × 24 − Pause / 60`
-- **Gesamtstunden:** Summe aller Tagesstunden
+- **Gesamtstunden:** Summe aller Tagesstunden + Übertrag aus dem Vormonat
 - **Basis-Stunden:** `MIN(Gesamtstunden; 43)`
 - **Überstunden:** `MAX(0; Gesamtstunden − 43)`
 - **Summe Basis (€):** `Basis-Stunden × 13,90`
@@ -165,4 +170,5 @@ src/
 
 - **Kein Backend nötig:** Die App läuft ohne Datenbank oder Login.
 - **Drucken:** Über den PDF-Button oder die Browser-Druckfunktion (`Strg + P` / `Cmd + P`).
+- **GitHub-Hilfe:** In der App erklärt eine Anleitung, wie die Repository-Sichtbarkeit auf privat gestellt wird und was das für den Zugriff bedeutet. Das Datum neben einer Datei auf GitHub zeigt den letzten Commit, der diese Datei geändert hat – nicht den letzten Sync.
 - **Mobil:** Optimiert für Android, iOS und Windows 11 (Desktop und Touch).
