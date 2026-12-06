@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Vormonate und Überstundenübersicht unten ergänzt; 2 Std. aus August übernommen und nach Neuladen geprüft, bisherige Auszahlung bleibt unverändert.
+- [x] Handy-Zeiteingabe: feste Trennzeichen-/Löschtasten, direkte Minuten-Eingabe und Tag 5 im mobilen Browser geprüft; echter iPhone-Test bleibt beim Nutzer.
+- [ ] Plus-/Minussaldo wie in der Anlage: wartet auf die Entscheidung zur Minusstunden-Verrechnung.
+
 - [x] GitHub-Anleitung um den Hinweis ergänzt, dass das Datei-Datum den letzten README-Commit zeigt, nicht den letzten Repository-Sync.
 
 - [x] GitHub-Anleitung zur privaten Sichtbarkeit mit Zugriffsfolgen ergänzt; Öffnen, Lesen, Links und Schließen auf Handy/PC geprüft.

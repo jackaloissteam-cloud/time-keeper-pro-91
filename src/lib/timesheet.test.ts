@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { calcTotals, defaultSettings, isFinalTimeRange, parseTimeRange, previousMonth, type Entry } from "./timesheet";
+import { calcTotals, defaultSettings, isFinalTimeRange, monthOverview, parseTimeRange, previousMonth, type Entry } from "./timesheet";
 
 const entry = (start: string, end: string): Entry => ({
   id: start,
@@ -51,4 +51,27 @@ test("Endzeit ohne Minuten wird noch nicht übernommen (12 → 12.15 möglich)",
   assert.equal(isFinalTimeRange("9.00-12"), false);
   assert.equal(isFinalTimeRange("9.00-12.1"), false);
   assert.equal(isFinalTimeRange("9.00-12.15"), true);
+});
+
+test("iPhone akzeptiert 8:00-16:00 und Komma-Eingabe mit Minuten", () => {
+  assert.deepEqual(parseTimeRange("8:00-16:00"), { start: "08:00", end: "16:00" });
+  assert.deepEqual(parseTimeRange("8,00-16,15"), { start: "08:00", end: "16:15" });
+});
+
+test("Jahresübersicht weist Vormonatsüberstunden und Übertrag getrennt aus", () => {
+  const rows = monthOverview({
+    "2026-08": { entries: [entry("00:00", "23:00"), entry("00:00", "22:00")] },
+    "2026-09": { entries: [entry("08:00", "16:00")], carryOverHours: 2 },
+    "2025-09": { entries: [entry("00:00", "23:00")] },
+  }, { ...defaultSettings, month: "2026-09" });
+  assert.equal(rows.length, 12);
+  const august = rows.find((row) => row.month === "2026-08");
+  const september = rows.find((row) => row.month === "2026-09");
+  assert.ok(august && september);
+  assert.equal(august.overtimeHours, 2);
+  assert.equal(august.totalPay, 621.70);
+  assert.equal(september.workedHours, 8);
+  assert.equal(september.carryOverHours, 2);
+  assert.equal(september.totalHours, 10);
+  assert.equal(rows.reduce((sum, row) => sum + row.workedHours, 0), 53);
 });

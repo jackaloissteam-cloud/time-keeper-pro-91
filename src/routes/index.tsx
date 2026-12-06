@@ -5,6 +5,7 @@ import { Download, FileSpreadsheet, FileText, Laptop, Printer, RotateCcw, Search
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TimeRangeInput } from "@/components/time-range-input";
 import { GithubPrivacyGuide } from "@/components/github-privacy-guide";
 import { addSearchToHistory, removeSearchFromHistory, textMatches } from "@/lib/timesheet-search";
 import { parseBackup, restoreMissingMonths, type MonthMap } from "@/lib/timesheet-backup";
@@ -13,19 +14,15 @@ import {
   type Settings,
   buildMonthEntries,
   calcTotals,
+  monthOverview,
   dayLabel,
   defaultSettings,
   entryHours,
   formatEuro,
   formatHours,
   formatMonth,
-  hasTimeSeparator,
-  isCompleteTimeRange,
-  isFinalTimeRange,
   isWeekend,
   previousMonth,
-  formatTimeRange,
-  parseTimeRange,
   toCsv,
   downloadXlsx,
   downloadPdf,
@@ -238,6 +235,14 @@ function Timesheet() {
     if (!row || !hasData(row.entries)) return null;
     return calcTotals(row.entries, settings, row.carryOverHours ?? 0);
   }, [months, entries, settings, carryOver, prevMonthKey]);
+  const overview = useMemo(() => monthOverview({
+    ...months,
+    [settings.month]: { entries, carryOverHours: carryOver },
+  }, settings), [months, entries, settings, carryOver]);
+  const yearWorked = overview.reduce((sum, row) => sum + row.workedHours, 0);
+  const yearOvertime = overview.reduce((sum, row) => sum + row.overtimeHours, 0);
+  const yearPay = overview.reduce((sum, row) => sum + row.totalPay, 0);
+  const [transferNotice, setTransferNotice] = useState("");
   const overCap = totals.totalHours > settings.capHours;
 
   const update = (id: string, patch: Partial<Entry>) => {
@@ -407,56 +412,6 @@ function Timesheet() {
         </Field>
       </section>
 
-      <section aria-label="Vormonat und Übertrag" className="print-compact mt-4 rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-raise)]">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Vormonat: {formatMonth(prevMonthKey)}
-            </p>
-            {prevMonthData ? (
-              <p className="mt-1 text-sm text-foreground">
-                <span className="tabular font-semibold">{formatHours(prevMonthData.totalHours)} Std.</span> gesamt
-                · <span className="tabular">{formatHours(prevMonthData.overtimeHours)} Std. Überstunden</span>
-                · <span className="tabular">{formatEuro(prevMonthData.totalPay)}</span>
-              </p>
-            ) : (
-              <p className="mt-1 text-sm text-muted-foreground">
-                Kein ausgefüllter Stundenzettel für den Vormonat in diesem Browser gespeichert.
-              </p>
-            )}
-          </div>
-          <div className="no-print flex flex-wrap items-end gap-2">
-            <Field label="Übertrag (Std.)">
-              <Input
-                type="number"
-                step="0.25"
-                min="0"
-                inputMode="decimal"
-                value={carryOver ? String(carryOver) : ""}
-                placeholder="0"
-                aria-label="Übertrag aus dem Vormonat in Stunden"
-                onChange={(e) => setCarryOver(Math.max(0, Number(e.target.value) || 0))}
-                className="w-28"
-              />
-            </Field>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!prevMonthData}
-              onClick={() => setCarryOver(prevMonthData?.overtimeHours ?? 0)}
-            >
-              Überstunden aus Vormonat übernehmen
-            </Button>
-          </div>
-        </div>
-        {carryOver > 0 && (
-          <p className="mt-2 text-sm text-muted-foreground">
-            Der Übertrag von {formatHours(carryOver)} Std. wird zu den Gesamtstunden dieses Monats
-            addiert und an der {formatHours(settings.capHours)}-Stunden-Grenze mitgezählt.
-          </p>
-        )}
-      </section>
 
       <section aria-label="Stundenzettelsuche" className="no-print mt-4 border-b border-border py-4">
         <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -603,7 +558,7 @@ function Timesheet() {
                   </button>
                 </div>
               </div>
-              <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+              <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                 <TimeRangeInput
                   entry={entry}
                   onCommit={(start, end) => update(entry.id, { start, end })}
@@ -618,7 +573,7 @@ function Timesheet() {
                     onChange={(e) =>
                       update(entry.id, { breakMinutes: Number(e.target.value) || 0 })
                     }
-                    className="h-9 w-16 px-2 text-center"
+                    className="h-11 w-16 px-2 text-center"
                   />
                 </label>
               </div>
@@ -719,7 +674,7 @@ function Timesheet() {
                 Gesamtstunden
                 {carryOver > 0 && (
                   <span className="block text-xs font-normal text-muted-foreground">
-                    inkl. {formatHours(carryOver)} Std. Übertrag aus {formatMonth(prevMonthKey)}
+                    inkl. {formatHours(carryOver)} Std. Übertrag aus Vormonaten
                   </span>
                 )}
               </td>
@@ -766,149 +721,137 @@ function Timesheet() {
         </div>
       </section>
 
+      <section aria-label="Vormonat und Übertrag" className="print-compact mt-4 rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-raise)]">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Vormonat: {formatMonth(prevMonthKey)}
+            </p>
+            {prevMonthData ? (
+              <p className="mt-1 text-sm text-foreground">
+                <span className="tabular font-semibold">{formatHours(prevMonthData.totalHours)} Std.</span> gesamt
+                · <span className="tabular">{formatHours(prevMonthData.overtimeHours)} Std. Überstunden</span>
+                · <span className="tabular">{formatEuro(prevMonthData.totalPay)}</span>
+              </p>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Kein ausgefüllter Stundenzettel für den Vormonat in diesem Browser gespeichert.
+              </p>
+            )}
+          </div>
+          <div className="no-print flex flex-wrap items-end gap-2">
+            <Field label="Übertrag (Std.)">
+              <Input
+                type="number"
+                step="0.25"
+                min="0"
+                inputMode="decimal"
+                value={carryOver ? String(carryOver) : ""}
+                placeholder="0"
+                aria-label="Übertrag aus Vormonaten in Stunden"
+                onChange={(e) => setCarryOver(Math.max(0, Number(e.target.value) || 0))}
+                className="w-28"
+              />
+            </Field>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!prevMonthData}
+              onClick={() => setCarryOver(prevMonthData?.overtimeHours ?? 0)}
+            >
+              Überstunden aus Vormonat übernehmen
+            </Button>
+          </div>
+        </div>
+        {carryOver > 0 && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Der Übertrag von {formatHours(carryOver)} Std. wird zu den Gesamtstunden dieses Monats
+            addiert und an der {formatHours(settings.capHours)}-Stunden-Grenze mitgezählt.
+          </p>
+        )}
+      </section>
+
+      <section aria-label="Jahresübersicht mit Überstunden" className="no-print mt-8 border-t border-border pt-6">
+        <h2 className="text-xl font-bold">Vormonate und Überstunden · {settings.month.slice(0, 4)}</h2>
+        <div className="mt-4 divide-y divide-border md:hidden">
+          {overview.map((row) => (
+            <div key={row.month} className="py-4">
+              <h3 className="font-semibold">{formatMonth(row.month)}</h3>
+              {row.populated ? <>
+                <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  {([
+                    ["Geleistet", `${formatHours(row.workedHours)} Std.`],
+                    ["Übertrag hinein", `${formatHours(row.carryOverHours)} Std.`],
+                    ["Gesamt", `${formatHours(row.totalHours)} Std.`],
+                    ["Basis", `${formatHours(row.baseHours)} Std.`],
+                    ["Überstunden", `${formatHours(row.overtimeHours)} Std.`],
+                    ["Auszahlung", formatEuro(row.totalPay)],
+                  ]).map(([label, value]) => (
+                    <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="tabular mt-1 font-medium">{value}</dd></div>
+                  ))}
+                </dl>
+                {row.month < settings.month && <Button variant="outline" className="mt-3 min-h-11"
+                  aria-label={`Überstunden aus ${formatMonth(row.month)} übernehmen`}
+                  onClick={() => {
+                    setCarryOver(row.overtimeHours);
+                    setTransferNotice(`${formatHours(row.overtimeHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
+                  }}
+                >Überstunden übernehmen</Button>}
+              </> : <p className="mt-1 text-sm text-muted-foreground">–</p>}
+            </div>
+          ))}
+          <div className="py-4 text-sm font-semibold">
+            <h3>Jahr {settings.month.slice(0, 4)}</h3>
+            <dl className="mt-3 space-y-2">
+              <div className="flex justify-between gap-2"><dt>Geleistet</dt><dd className="tabular">{formatHours(yearWorked)} Std.</dd></div>
+              <div className="flex justify-between gap-2"><dt>Überstunden</dt><dd className="tabular">{formatHours(yearOvertime)} Std.</dd></div>
+              <div className="flex justify-between gap-2"><dt>Auszahlung</dt><dd className="tabular">{formatEuro(yearPay)}</dd></div>
+            </dl>
+          </div>
+        </div>
+        <div className="mt-4 hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[760px] border-collapse text-sm tabular">
+            <thead className="bg-secondary text-secondary-foreground">
+              <tr>{["Monat", "Ist (Std.)", "Übertrag hinein", "Gesamt (Std.)", "Basis (Std.)", "Überstunden", "Auszahlung", ""].map((label) => (
+                <th key={label} className="px-3 py-3 text-left font-semibold">{label}</th>
+              ))}</tr>
+            </thead>
+            <tbody>{overview.map((row) => (
+              <tr key={row.month} className={`border-b border-border ${row.month === settings.month ? "bg-secondary" : ""}`}>
+                <td className="px-3 py-2 font-medium">{formatMonth(row.month)}</td>
+                {[row.workedHours, row.carryOverHours, row.totalHours, row.baseHours, row.overtimeHours].map((value, index) => (
+                  <td key={index} className="px-3 py-2 text-right">{row.populated ? formatHours(value) : "–"}</td>
+                ))}
+                <td className="px-3 py-2 text-right">{row.populated ? formatEuro(row.totalPay) : "–"}</td>
+                <td className="px-3 py-2">
+                  {row.populated && row.month < settings.month && (
+                    <Button variant="outline" size="sm"
+                      aria-label={`Überstunden aus ${formatMonth(row.month)} übernehmen`}
+                      onClick={() => {
+                        setCarryOver(row.overtimeHours);
+                        setTransferNotice(`${formatHours(row.overtimeHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
+                      }}
+                    >Übernehmen</Button>
+                  )}
+                </td>
+              </tr>
+            ))}</tbody>
+            <tfoot className="bg-secondary font-semibold">
+              <tr><td className="px-3 py-3">Jahr</td><td className="px-3 py-3 text-right">{formatHours(yearWorked)}</td>
+                <td colSpan={3} /><td className="px-3 py-3 text-right">{formatHours(yearOvertime)}</td>
+                <td className="px-3 py-3 text-right">{formatEuro(yearPay)}</td><td /></tr>
+            </tfoot>
+          </table>
+        </div>
+        {transferNotice && <p role="status" className="mt-3 text-sm text-foreground">{transferNotice}</p>}
+      </section>
+
       <p className="mt-6 text-xs text-muted-foreground">
         Eingaben werden automatisch nur in diesem Browser gespeichert – nichts wird geteilt.
         Schichten über Mitternacht (z. B. 22:00 – 05:00) werden korrekt berechnet.
       </p>
     </main>
-  );
-}
-
-/** Ein einziges Zeitfeld fürs Handy: „7-15“, „7:30-15:00“ usw. werden zu Beginn/Ende. */
-function TimeRangeInput({
-  entry,
-  onCommit,
-}: {
-  entry: Entry;
-  onCommit: (start: string, end: string) => void;
-}) {
-  const [draft, setDraft] = useState(() => formatTimeRange(entry));
-  const ref = useRef<HTMLInputElement>(null);
-  const separatorRef = useRef<HTMLButtonElement>(null);
-  // iOS setzt relatedTarget nicht zuverlässig: merken, ob das Verlassen des
-  // Feldes von der Trennzeichen-Taste kommt, und dann nicht verwerfen.
-  const separatorTouched = useRef(false);
-
-  useEffect(() => {
-    setDraft(formatTimeRange(entry));
-  }, [entry.start, entry.end]);
-
-  const commit = (value: string = draft) => {
-    if (!value.trim()) {
-      if (entry.start || entry.end) onCommit("", "");
-      return;
-    }
-    const parsed = parseTimeRange(value);
-    if (parsed) {
-      onCommit(parsed.start, parsed.end);
-    } else {
-      setDraft(formatTimeRange(entry));
-    }
-  };
-
-  // Falscheingabe zurücksetzen: Feld leeren, gespeicherte Zeit entfernen,
-  // Fokus bleibt im Feld, damit direkt neu getippt werden kann.
-  const clearDraft = () => {
-    setDraft("");
-    if (entry.start || entry.end) onCommit("", "");
-    requestAnimationFrame(() => ref.current?.focus());
-  };
-
-  // Handy-Tastaturen haben oft kein "-": dieses Feld fügt das Trennzeichen ein.
-  const addSeparator = () => {
-    const el = ref.current;
-    const value = el?.value ?? draft;
-    if (!value.trim() || hasTimeSeparator(value)) {
-      el?.focus();
-      return;
-    }
-    const at = el?.selectionStart ?? value.length;
-    setDraft(`${value.slice(0, at)}-${value.slice(at)}`);
-    requestAnimationFrame(() => {
-      const node = ref.current;
-      if (!node) return;
-      node.focus();
-      node.setSelectionRange(at + 1, at + 1);
-    });
-  };
-
-  return (
-    <div className="flex min-w-0 items-center gap-1.5">
-      <Input
-        ref={ref}
-        value={draft}
-        inputMode="decimal"
-        placeholder="Zeit, z. B. 9.15-15.25"
-        aria-label={`Arbeitszeit ${dayLabel(entry.date)}`}
-        onChange={(e) => {
-          const value = e.target.value;
-          setDraft(value);
-          // Erst rechnen, wenn die Endzeit inkl. Minuten fertig getippt ist –
-          // sonst wird aus "…-12" vorzeitig "12:00", bevor "12.15" fertig ist.
-          if (isFinalTimeRange(value)) {
-            const parsed = parseTimeRange(value);
-            if (parsed) onCommit(parsed.start, parsed.end);
-          }
-        }}
-        onBlur={(e) => {
-          // Beim Antippen der Trennzeichen-Taste ist die Startzeit noch unvollständig.
-          if (e.relatedTarget === separatorRef.current || separatorTouched.current) return;
-          commit(e.currentTarget.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            commit();
-            (e.target as HTMLInputElement).blur();
-          }
-        }}
-        className="h-9 min-w-0"
-      />
-      {draft && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            separatorTouched.current = true;
-            clearDraft();
-            setTimeout(() => {
-              separatorTouched.current = false;
-            }, 500);
-          }}
-          onClick={clearDraft}
-          title="Zeit löschen"
-          aria-label={`Arbeitszeit ${dayLabel(entry.date)} löschen`}
-          className="h-9 w-9 shrink-0 text-muted-foreground"
-        >
-          <X className="size-4" />
-        </Button>
-      )}
-      <Button
-        ref={separatorRef}
-        type="button"
-        variant="outline"
-        size="icon"
-        onPointerDown={(e) => {
-          // iOS löst nach verhindertem pointerdown kein click mehr aus –
-          // darum das Trennzeichen schon hier einfügen. onClick bleibt für
-          // Tastatur/Screenreader; addSeparator ist dann ein No-op.
-          e.preventDefault();
-          separatorTouched.current = true;
-          addSeparator();
-          // Sperre wieder freigeben, falls das Feld den Fokus behalten hat.
-          setTimeout(() => {
-            separatorTouched.current = false;
-          }, 500);
-        }}
-        onClick={addSeparator}
-        title="Trennzeichen einfügen"
-        aria-label={`Trennzeichen für Arbeitszeit ${dayLabel(entry.date)} einfügen`}
-        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-input bg-background text-lg font-semibold leading-none text-muted-foreground shadow-xs transition-colors hover:bg-muted hover:text-foreground"
-      >
-        –
-      </Button>
-    </div>
   );
 }
 

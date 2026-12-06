@@ -13,3 +13,5 @@
 - Validate JSON backup files and merge only missing or empty months in `src/lib/timesheet-backup.ts` so restoration never silently overwrites populated local timesheets; backups include months, not search history, and do not change current rates.
 - Keep GitHub visibility guidance in a read-only help dialog; repository settings and published-app access are separate and must not be changed by opening help.
 - Use the native HTML dialog for GitHub help to avoid introducing a new Radix optimizer dependency into an already running preview.
+- Keep mobile time-range editing in `src/components/time-range-input.tsx`, preserving focused drafts and using synchronous pointer actions so iPhone input is not rewritten or blurred by its tools.
+- Keep annual overview calculations in the browser-safe timesheet library and separate worked hours from carry-in hours to avoid counting transfers as newly worked time.

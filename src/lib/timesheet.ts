@@ -74,6 +74,23 @@ export function calcTotals(entries: Entry[], settings: Settings, carryOverHours 
   };
 }
 
+/** Jahresübersicht: geleistete Stunden getrennt von bereits übertragenen Stunden. */
+export function monthOverview(
+  months: Record<string, { entries: Entry[]; carryOverHours?: number }>,
+  settings: Settings,
+) {
+  const year = settings.month.slice(0, 4);
+  return Array.from({ length: 12 }, (_, index) => {
+    const month = `${year}-${String(index + 1).padStart(2, "0")}`;
+    const row = months[month];
+    const entries = row?.entries ?? [];
+    const populated = entries.some((entry) => entry.start || entry.end || entry.note || entry.breakMinutes) || Boolean(row?.carryOverHours);
+    const workedHours = calcTotals(entries, settings).totalHours;
+    const carryOverHours = row?.carryOverHours ?? 0;
+    return { month, populated, workedHours, carryOverHours, ...calcTotals(entries, settings, carryOverHours) };
+  });
+}
+
 const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 const number = new Intl.NumberFormat("de-DE", {
   minimumFractionDigits: 2,
