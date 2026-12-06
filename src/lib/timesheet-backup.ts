@@ -17,7 +17,7 @@ export function parseBackup(text: string): MonthMap {
       throw new Error("Die Sicherung enthält ungültige Monatsdaten. Es wurde nichts importiert.");
     }
     const carryOver = row["carryOverHours"];
-    if (carryOver !== undefined && (typeof carryOver !== "number" || !Number.isFinite(carryOver) || carryOver < 0)) {
+    if (carryOver !== undefined && (typeof carryOver !== "number" || !Number.isFinite(carryOver))) {
       throw new Error("Die Sicherung enthält einen ungültigen Übertrag. Es wurde nichts importiert.");
     }
     const dates = new Set<string>();

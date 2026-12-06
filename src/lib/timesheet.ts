@@ -47,7 +47,12 @@ export function entryHours(entry: Entry): number | null {
 }
 
 export type Totals = {
+  /** Tatsächlich gearbeitete und auszuzahlende Stunden. */
   totalHours: number;
+  /** Eingehender Plus-/Minussaldo; er wird nicht erneut ausgezahlt. */
+  carryOverHours: number;
+  /** Laufender Saldo am Monatsende: Übertrag hinein + Ist − Grenze. */
+  balanceHours: number;
   baseHours: number;
   overtimeHours: number;
   basePay: number;
@@ -56,39 +61,59 @@ export type Totals = {
   remainingToCap: number;
 };
 
+const roundHours = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Laufender Plus-/Minussaldo wie in der geprüften Anlage.
+ * Nur die tatsächlich gearbeiteten Stunden werden vergütet. Ein negativer
+ * Übertrag wird zuerst ausgeglichen; 12-€-Stunden entstehen erst durch ein
+ * Wachstum des positiven Saldos. Bereits übertragene Stunden werden nicht
+ * ein zweites Mal ausgezahlt. Monate ohne Arbeitszeit erzeugen kein Minus.
+ */
 export function calcTotals(entries: Entry[], settings: Settings, carryOverHours = 0): Totals {
-  const worked = entries.reduce((sum, e) => sum + (entryHours(e) ?? 0), 0);
-  const totalHours = Math.round((worked + carryOverHours) * 100) / 100;
-  const baseHours = Math.min(totalHours, settings.capHours);
-  const overtimeHours = Math.max(0, Math.round((totalHours - settings.capHours) * 100) / 100);
+  const worked = roundHours(entries.reduce((sum, e) => sum + (entryHours(e) ?? 0), 0));
+  const balanceHours = worked > 0 ? roundHours(carryOverHours + worked - settings.capHours) : roundHours(carryOverHours);
+  const positiveBefore = Math.max(0, carryOverHours);
+  const positiveAfter = Math.max(0, balanceHours);
+  const overtimeHours = roundHours(Math.min(worked, Math.max(0, positiveAfter - positiveBefore)));
+  const baseHours = roundHours(worked - overtimeHours);
   const basePay = Math.round(baseHours * settings.baseRate * 100) / 100;
-  const overtimePay = Math.round(overtimeHours * settings.overtimeRate * 100) / 100;
+  const overtimePay = Math.round(overtimeHours * settings.overtimeRate * 100) /        100;
   return {
-    totalHours,
+    totalHours: worked,
+    carryOverHours: roundHours(carryOverHours),
+    balanceHours,
     baseHours,
     overtimeHours,
     basePay,
     overtimePay,
     totalPay: Math.round((basePay + overtimePay) * 100) / 100,
-    remainingToCap: Math.max(0, Math.round((settings.capHours - totalHours) * 100) / 100),
+    remainingToCap: Math.max(0, roundHours(settings.capHours - worked)),
   };
 }
 
-/** Jahresübersicht: geleistete Stunden getrennt von bereits übertragenen Stunden. */
+/** Jahresübersicht mit automatischem, laufendem Plus-/Minussaldo. */
 export function monthOverview(
   months: Record<string, { entries: Entry[]; carryOverHours?: number }>,
   settings: Settings,
 ) {
   const year = settings.month.slice(0, 4);
+  let runningBalance = 0;
   return Array.from({ length: 12 }, (_, index) => {
     const month = `${year}-${String(index + 1).padStart(2, "0")}`;
-    const row = months[month];
+    const row = rowsafe(months[month]);
     const entries = row?.entries ?? [];
     const populated = entries.some((entry) => entry.start || entry.end || entry.note || entry.breakMinutes) || Boolean(row?.carryOverHours);
-    const workedHours = calcTotals(entries, settings).totalHours;
-    const carryOverHours = row?.carryOverHours ?? 0;
-    return { month, populated, workedHours, carryOverHours, ...calcTotals(entries, settings, carryOverHours) };
+    // Ein ausdrücklich eingetragener Übertrag hat Vorrang; 0 bedeutet „automatisch“.
+    const carryOverHours = row?.carryOverHours || runningBalance;
+    const totals = calcTotals(entries, settings, carryOverHours);
+    runningBalance = totals.balanceHours;
+    return { month, populated, workedHours: totals.totalHours, ...totals };
   });
+}
+
+function rowsafe<T>(value: T | undefined): T | undefined {
+  return value;
 }
 
 const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
