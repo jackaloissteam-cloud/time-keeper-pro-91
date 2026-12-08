@@ -16,9 +16,11 @@ Eine browserbasierte Monatsvorlage zum Erfassen von Arbeitszeiten, Pausen und Be
 - **Pausen und Bemerkungen:** Pausen werden **immer manuell** eingetragen – es gibt keine automatischen Abzüge oder Vorschläge; kurze Einsätze haben keine Pause. Pro Tag erfassbar, inklusive Reset-Button, mit dem sich eine fehlerhafte Eingabe einzelner Tage vollständig löschen lässt.
 - **Mitarbeiterfeld optional:** Das Feld „Mitarbeiter" bleibt standardmäßig leer und wird nicht vorausgefüllt. Keine Firmen- oder persönlichen Daten in der Vorlage.
 
-### Vormonat & Übertrag
-- **Vormonatsübersicht:** Gesamtstunden, Überstunden und Auszahlung des Vormonats werden angezeigt.
-- **Überstunden übertragen:** Per Klick werden die Überstunden des Vormonats in den aktuellen Monat übernommen, oder ein Übertrag wird manuell eingetragen. Der Übertrag zählt zur 43-Stunden-Grenze und ist in Backup und PDF enthalten.
+### Vormonat & laufender Saldo
+- **Vormonatsübersicht:** Gearbeitete Stunden, bezahlte Überstunden, Endsaldo und Auszahlung des Vormonats werden angezeigt.
+- **Laufender Plus-/Minussaldo:** Der Saldo läuft automatisch von Monat zu Monat und kann auch manuell als positiver oder negativer Übertrag eingetragen werden. Er entspricht „Übertrag hinein + Ist-Stunden − 43 Stunden“.
+- **Minusstunden zuerst:** Frühere Minusstunden werden ausgeglichen, bevor neue Stunden zu 12 € entstehen. Nur tatsächlich gearbeitete Stunden werden ausgezahlt; eingehende Überträge werden nicht erneut vergütet. Leere Monate erzeugen keine Minusstunden.
+- **Monatsende ausgewiesen:** Eingehender Übertrag und Saldo am Monatsende erscheinen in der App, der Jahresübersicht, JSON-Sicherungen sowie Excel-, CSV- und PDF-Exporten.
 
 ### Speichern, Monate, Suche
 - **Mehrere Monate speichern:** Erfasste Daten werden im Browser (`localStorage`) pro Monat gespeichert und über ein Dropdown-Menü umgeschaltet. Beim Monatswechsel werden laufende Eingaben gesichert.
@@ -126,12 +128,13 @@ Die Vergütung erfolgt auf Basis eines gestaffelten Stundensatzes mit einer Kapp
 ### Formeln
 
 - **Arbeitszeit pro Tag (Std):** `(Ende − Beginn) × 24 − Pause / 60`
-- **Gesamtstunden:** Summe aller Tagesstunden + Übertrag aus dem Vormonat
-- **Basis-Stunden:** `MIN(Gesamtstunden; 43)`
-- **Überstunden:** `MAX(0; Gesamtstunden − 43)`
+- **Geleistete Stunden:** Summe aller Tagesstunden
+- **Saldo am Monatsende:** `Übertrag hinein + geleistete Stunden − 43` (bei leeren Monaten bleibt der bisherige Saldo unverändert)
+- **Überstunden:** Zuwachs des positiven Saldos gegenüber dem eingehenden positiven Saldo, begrenzt auf die geleisteten Stunden; frühere Minusstunden werden zuerst ausgeglichen
+- **Basis-Stunden:** `geleistete Stunden − Überstunden`
 - **Summe Basis (€):** `Basis-Stunden × 13,90`
 - **Summe Überstunden (€):** `Überstunden × 12,00`
-- **Gesamtsumme (€):** `Summe Basis + Summe Überstunden`
+- **Gesamtsumme (€):** `Summe Basis + Summe Überstunden` (Überträge werden nicht erneut ausgezahlt)
 
 Die Logik liegt ausschließlich in `src/lib/timesheet.ts` und ist damit von der Oberfläche getrennt testbar.
 

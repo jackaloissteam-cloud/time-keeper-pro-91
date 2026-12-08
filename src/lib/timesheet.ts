@@ -51,7 +51,7 @@ export type Totals = {
   totalHours: number;
   /** Eingehender Plus-/Minussaldo; er wird nicht erneut ausgezahlt. */
   carryOverHours: number;
-  /** Laufender Saldo am Monatsende: Übertrag hinein + Ist − Grenze. */
+  /** Laufender Saldo am Monatsende: Übertrag hinein + Ist − Grenze (leere Monate ausgenommen). */
   balanceHours: number;
   baseHours: number;
   overtimeHours: number;
@@ -78,7 +78,7 @@ export function calcTotals(entries: Entry[], settings: Settings, carryOverHours 
   const overtimeHours = roundHours(Math.min(worked, Math.max(0, positiveAfter - positiveBefore)));
   const baseHours = roundHours(worked - overtimeHours);
   const basePay = Math.round(baseHours * settings.baseRate * 100) / 100;
-  const overtimePay = Math.round(overtimeHours * settings.overtimeRate * 100) /        100;
+  const overtimePay = Math.round(overtimeHours * settings.overtimeRate * 100) / 100;
   return {
     totalHours: worked,
     carryOverHours: roundHours(carryOverHours),
@@ -101,7 +101,7 @@ export function monthOverview(
   let runningBalance = 0;
   return Array.from({ length: 12 }, (_, index) => {
     const month = `${year}-${String(index + 1).padStart(2, "0")}`;
-    const row = rowsafe(months[month]);
+    const row = months[month];
     const entries = row?.entries ?? [];
     const populated = entries.some((entry) => entry.start || entry.end || entry.note || entry.breakMinutes) || Boolean(row?.carryOverHours);
     // Ein ausdrücklich eingetragener Übertrag hat Vorrang; 0 bedeutet „automatisch“.
@@ -110,10 +110,6 @@ export function monthOverview(
     runningBalance = totals.balanceHours;
     return { month, populated, workedHours: totals.totalHours, ...totals };
   });
-}
-
-function rowsafe<T>(value: T | undefined): T | undefined {
-  return value;
 }
 
 const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
@@ -150,7 +146,9 @@ export function toCsv(entries: Entry[], settings: Settings, totals: Totals): str
       e.note,
     ]),
     [],
-    ["Gesamtstunden", formatHours(totals.totalHours)],
+    ["Geleistete Stunden", formatHours(totals.totalHours)],
+    ["Übertrag hinein (±)", formatHours(totals.carryOverHours)],
+    ["Saldo am Monatsende (±)", formatHours(totals.balanceHours)],
     [`Basis-Stunden (bis ${formatHours(settings.capHours)})`, formatHours(totals.baseHours)],
     ["Überstunden", formatHours(totals.overtimeHours)],
     ["Summe Basis", formatEuro(totals.basePay)],
@@ -303,7 +301,9 @@ export async function downloadXlsx(entries: Entry[], settings: Settings, totals:
       ];
     }),
     [],
-    ["Gesamtstunden", totals.totalHours],
+    ["Geleistete Stunden", totals.totalHours],
+    ["Übertrag hinein (±)", totals.carryOverHours],
+    ["Saldo am Monatsende (±)", totals.balanceHours],
     [`Basis-Stunden (bis ${formatHours(settings.capHours)})`, totals.baseHours],
     ["Überstunden", totals.overtimeHours],
     [`Summe Basis (${settings.baseRate} €/Std.)`, totals.basePay],
@@ -406,7 +406,7 @@ export async function downloadPdf(entries: Entry[], settings: Settings, totals: 
     startY: y + 3,
     body: [
       ["Arbeitsstunden gesamt", "Basis-Stunden", "Überstunden", "Pausen gesamt (manuell)"],
-      [`${formatHours(totals.totalHours)} Std.${carryOverHours ? ` (inkl. ${formatHours(carryOverHours)} Übertrag)` : ""}`, `${formatHours(totals.baseHours)} Std.`, `${formatHours(totals.overtimeHours)} Std.`, `${pauseMinutes} Min.`],
+      [`${formatHours(totals.totalHours)} Std.`, `${formatHours(totals.baseHours)} Std.`, `${formatHours(totals.overtimeHours)} Std.`, `${pauseMinutes} Min.`],
     ],
     theme: "plain",
     styles: { fontSize: 8, cellPadding: 1, textColor: muted },
@@ -424,6 +424,13 @@ export async function downloadPdf(entries: Entry[], settings: Settings, totals: 
   doc.setTextColor(ink);
   doc.setFontSize(10);
   doc.text("Vergütungsberechnung", left, calculationY);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(muted);
+  doc.text(`Übertrag hinein: ${formatHours(carryOverHours)} Std. · Endsaldo: ${formatHours(totals.balanceHours)} Std.`, right, calculationY, { align: "right" });
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(ink);
 
   autoTable(doc, {
     startY: calculationY + 3,
@@ -447,7 +454,7 @@ export async function downloadPdf(entries: Entry[], settings: Settings, totals: 
   doc.setFontSize(15);
   doc.text(formatEuro(totals.totalPay), right, payY + 7, { align: "right" });
   // Unterschriftszeilen für den ausgedruckten Monatszettel.
-  let signY = payY + 22;
+  let signY = payY + 18;
   if (signY > 272) { doc.addPage(); heading(); signY = 50; }
   doc.setDrawColor(ink);
   doc.setLineWidth(0.2);

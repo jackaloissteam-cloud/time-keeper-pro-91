@@ -222,28 +222,21 @@ function Timesheet() {
     setCarryOver(months[month]?.carryOverHours ?? 0);
   };
 
-  const totals = useMemo(() => calcTotals(entries, settings, carryOver), [entries, settings, carryOver]);
-
-  // Vormonat: Summen anzeigen und Überstunden als Übertrag übernehmen
   const prevMonthKey = previousMonth(settings.month);
-  const prevMonthData = useMemo(() => {
-    const all: MonthMap = {
-      ...months,
-      [settings.month]: { month: settings.month, employee: settings.employee, entries, carryOverHours: carryOver },
-    };
-    const row = all[prevMonthKey];
-    if (!row || !hasData(row.entries)) return null;
-    return calcTotals(row.entries, settings, row.carryOverHours ?? 0);
-  }, [months, entries, settings, carryOver, prevMonthKey]);
   const overview = useMemo(() => monthOverview({
     ...months,
     [settings.month]: { entries, carryOverHours: carryOver },
   }, settings), [months, entries, settings, carryOver]);
+  const currentOverview = overview.find((row) => row.month === settings.month);
+  // Ohne manuelle Vorgabe läuft der Saldo automatisch aus dem Vormonat weiter.
+  const effectiveCarryOver = currentOverview?.carryOverHours ?? carryOver;
+  const totals = useMemo(() => calcTotals(entries, settings, effectiveCarryOver), [entries, settings, effectiveCarryOver]);
+  const prevMonthData = overview.find((row) => row.month === prevMonthKey && row.populated) ?? null;
   const yearWorked = overview.reduce((sum, row) => sum + row.workedHours, 0);
   const yearOvertime = overview.reduce((sum, row) => sum + row.overtimeHours, 0);
   const yearPay = overview.reduce((sum, row) => sum + row.totalPay, 0);
   const [transferNotice, setTransferNotice] = useState("");
-  const overCap = totals.totalHours > settings.capHours;
+  const overCap = totals.overtimeHours > 0;
 
   const update = (id: string, patch: Partial<Entry>) => {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
@@ -341,7 +334,7 @@ function Timesheet() {
             size="sm"
             disabled={!loaded}
             aria-label={`PDF für ${formatMonth(settings.month)} herunterladen`}
-            onClick={() => downloadPdf(entries, settings, totals, carryOver)}
+            onClick={() => downloadPdf(entries, settings, totals, effectiveCarryOver)}
           >
             <FileText /> PDF herunterladen
           </Button>
@@ -672,9 +665,9 @@ function Timesheet() {
             <tr className="border-t-2 border-primary/30 bg-secondary">
               <td colSpan={4} className="px-3 py-3 text-right text-sm font-semibold">
                 Gesamtstunden
-                {carryOver > 0 && (
+                {(effectiveCarryOver !== 0 || totals.balanceHours !== 0) && (
                   <span className="block text-xs font-normal text-muted-foreground">
-                    inkl. {formatHours(carryOver)} Std. Übertrag aus Vormonaten
+                    Übertrag hinein: {formatHours(effectiveCarryOver)} Std. · Saldo am Monatsende: {formatHours(totals.balanceHours)} Std.
                   </span>
                 )}
               </td>
@@ -684,7 +677,7 @@ function Timesheet() {
               <td colSpan={2} className="px-3 py-3 text-sm">
                 {overCap ? (
                   <span className="font-medium text-warning-foreground">
-                    {formatHours(totals.overtimeHours)} Std. über der Grenze
+                    {formatHours(totals.overtimeHours)} Std. zu 12 €
                   </span>
                 ) : (
                   <span className="text-muted-foreground">
@@ -721,7 +714,7 @@ function Timesheet() {
         </div>
       </section>
 
-      <section aria-label="Vormonat und Übertrag" className="print-compact mt-4 rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-raise)]">
+      <section aria-label="Vormonat und laufender Saldo" className="print-compact mt-4 rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-raise)]">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -729,8 +722,9 @@ function Timesheet() {
             </p>
             {prevMonthData ? (
               <p className="mt-1 text-sm text-foreground">
-                <span className="tabular font-semibold">{formatHours(prevMonthData.totalHours)} Std.</span> gesamt
+                <span className="tabular font-semibold">{formatHours(prevMonthData.totalHours)} Std.</span> gearbeitet
                 · <span className="tabular">{formatHours(prevMonthData.overtimeHours)} Std. Überstunden</span>
+                · <span className="tabular">Saldo {formatHours(prevMonthData.balanceHours)} Std.</span>
                 · <span className="tabular">{formatEuro(prevMonthData.totalPay)}</span>
               </p>
             ) : (
@@ -740,40 +734,42 @@ function Timesheet() {
             )}
           </div>
           <div className="no-print flex flex-wrap items-end gap-2">
-            <Field label="Übertrag (Std.)">
-              <Input
-                type="number"
-                step="0.25"
-                min="0"
-                inputMode="decimal"
-                value={carryOver ? String(carryOver) : ""}
-                placeholder="0"
-                aria-label="Übertrag aus Vormonaten in Stunden"
-                onChange={(e) => setCarryOver(Math.max(0, Number(e.target.value) || 0))}
-                className="w-28"
-              />
+            <Field label="Übertrag hinein (Std., ±)">
+              <CarryOverInput value={effectiveCarryOver} onChange={setCarryOver} />
             </Field>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Vorzeichen des Übertrags wechseln"
+              title="Übertrag zwischen Plus und Minus wechseln"
+              onClick={() => setCarryOver(-effectiveCarryOver)}
+              className="size-9 text-lg"
+            >±</Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={!prevMonthData}
-              onClick={() => setCarryOver(prevMonthData?.overtimeHours ?? 0)}
+              onClick={() => setCarryOver(prevMonthData?.balanceHours ?? 0)}
             >
-              Überstunden aus Vormonat übernehmen
+              Saldo aus Vormonat übernehmen
             </Button>
           </div>
         </div>
-        {carryOver > 0 && (
-          <p className="mt-2 text-sm text-muted-foreground">
-            Der Übertrag von {formatHours(carryOver)} Std. wird zu den Gesamtstunden dieses Monats
-            addiert und an der {formatHours(settings.capHours)}-Stunden-Grenze mitgezählt.
-          </p>
-        )}
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <div><dt className="text-muted-foreground">Gearbeitet</dt><dd className="tabular mt-1 font-semibold">{formatHours(totals.totalHours)} Std.</dd></div>
+          <div><dt className="text-muted-foreground">Übertrag hinein</dt><dd className="tabular mt-1 font-semibold">{formatHours(effectiveCarryOver)} Std.</dd></div>
+          <div><dt className="text-muted-foreground">Überstunden zu 12 €</dt><dd className="tabular mt-1 font-semibold">{formatHours(totals.overtimeHours)} Std.</dd></div>
+          <div><dt className="text-muted-foreground">Saldo am Monatsende</dt><dd className="tabular mt-1 font-semibold">{formatHours(totals.balanceHours)} Std.</dd></div>
+        </dl>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Saldo = Übertrag hinein + gearbeitete Stunden − {formatHours(settings.capHours)} Std. Minusstunden werden zuerst ausgeglichen. Nur tatsächlich gearbeitete Stunden werden ausgezahlt; der Übertrag wird nicht erneut vergütet. Leere Monate erzeugen kein Minus.
+        </p>
       </section>
 
       <section aria-label="Jahresübersicht mit Überstunden" className="no-print mt-8 border-t border-border pt-6">
-        <h2 className="text-xl font-bold">Vormonate und Überstunden · {settings.month.slice(0, 4)}</h2>
+        <h2 className="text-xl font-bold">Vormonate und laufender Saldo · {settings.month.slice(0, 4)}</h2>
         <div className="mt-4 divide-y divide-border md:hidden">
           {overview.map((row) => (
             <div key={row.month} className="py-4">
@@ -783,7 +779,7 @@ function Timesheet() {
                   {([
                     ["Geleistet", `${formatHours(row.workedHours)} Std.`],
                     ["Übertrag hinein", `${formatHours(row.carryOverHours)} Std.`],
-                    ["Gesamt", `${formatHours(row.totalHours)} Std.`],
+                    ["Saldo am Monatsende", `${formatHours(row.balanceHours)} Std.`],
                     ["Basis", `${formatHours(row.baseHours)} Std.`],
                     ["Überstunden", `${formatHours(row.overtimeHours)} Std.`],
                     ["Auszahlung", formatEuro(row.totalPay)],
@@ -792,12 +788,12 @@ function Timesheet() {
                   ))}
                 </dl>
                 {row.month < settings.month && <Button variant="outline" className="mt-3 min-h-11"
-                  aria-label={`Überstunden aus ${formatMonth(row.month)} übernehmen`}
+                  aria-label={`Saldo aus ${formatMonth(row.month)} übernehmen`}
                   onClick={() => {
-                    setCarryOver(row.overtimeHours);
-                    setTransferNotice(`${formatHours(row.overtimeHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
+                    setCarryOver(row.balanceHours);
+                    setTransferNotice(`Saldo von ${formatHours(row.balanceHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
                   }}
-                >Überstunden übernehmen</Button>}
+                >Saldo übernehmen</Button>}
               </> : <p className="mt-1 text-sm text-muted-foreground">–</p>}
             </div>
           ))}
@@ -813,24 +809,24 @@ function Timesheet() {
         <div className="mt-4 hidden overflow-x-auto md:block">
           <table className="w-full min-w-[760px] border-collapse text-sm tabular">
             <thead className="bg-secondary text-secondary-foreground">
-              <tr>{["Monat", "Ist (Std.)", "Übertrag hinein", "Gesamt (Std.)", "Basis (Std.)", "Überstunden", "Auszahlung", ""].map((label) => (
+              <tr>{["Monat", "Ist (Std.)", "Übertrag hinein (±)", "Saldo Ende (±)", "Basis (Std.)", "Überstunden", "Auszahlung", ""].map((label) => (
                 <th key={label} className="px-3 py-3 text-left font-semibold">{label}</th>
               ))}</tr>
             </thead>
             <tbody>{overview.map((row) => (
               <tr key={row.month} className={`border-b border-border ${row.month === settings.month ? "bg-secondary" : ""}`}>
                 <td className="px-3 py-2 font-medium">{formatMonth(row.month)}</td>
-                {[row.workedHours, row.carryOverHours, row.totalHours, row.baseHours, row.overtimeHours].map((value, index) => (
+                {[row.workedHours, row.carryOverHours, row.balanceHours, row.baseHours, row.overtimeHours].map((value, index) => (
                   <td key={index} className="px-3 py-2 text-right">{row.populated ? formatHours(value) : "–"}</td>
                 ))}
                 <td className="px-3 py-2 text-right">{row.populated ? formatEuro(row.totalPay) : "–"}</td>
                 <td className="px-3 py-2">
                   {row.populated && row.month < settings.month && (
                     <Button variant="outline" size="sm"
-                      aria-label={`Überstunden aus ${formatMonth(row.month)} übernehmen`}
+                      aria-label={`Saldo aus ${formatMonth(row.month)} übernehmen`}
                       onClick={() => {
-                        setCarryOver(row.overtimeHours);
-                        setTransferNotice(`${formatHours(row.overtimeHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
+                        setCarryOver(row.balanceHours);
+                        setTransferNotice(`Saldo von ${formatHours(row.balanceHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
                       }}
                     >Übernehmen</Button>
                   )}
@@ -852,6 +848,45 @@ function Timesheet() {
         Schichten über Mitternacht (z. B. 22:00 – 05:00) werden korrekt berechnet.
       </p>
     </main>
+  );
+}
+
+function CarryOverInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState(value ? String(value) : "");
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) setDraft(value ? String(value) : "");
+  }, [value]);
+
+  const normalize = (text: string) => {
+    const parsed = Number(text.replace(",", "."));
+    const next = text.trim() && Number.isFinite(parsed) ? parsed : 0;
+    onChange(next);
+    setDraft(next ? String(next) : "");
+  };
+
+  return (
+    <Input
+      type="text"
+      inputMode="decimal"
+      value={draft}
+      placeholder="0 = automatisch"
+      aria-label="Plus- oder Minusübertrag aus Vormonaten in Stunden"
+      onFocus={() => { focused.current = true; }}
+      onChange={(event) => {
+        const text = event.target.value;
+        if (text !== "" && text !== "-" && !/^-?(?:\d+(?:[.,]\d*)?|[.,]\d*)$/.test(text)) return;
+        setDraft(text);
+        if (text === "") { onChange(0); return; }
+        // „-“ und „-5,“ bleiben als Tipp-Zwischenstand erhalten.
+        if (text === "-" || /[.,-]$/.test(text)) return;
+        const parsed = Number(text.replace(",", "."));
+        if (Number.isFinite(parsed)) onChange(parsed);
+      }}
+      onBlur={(event) => { focused.current = false; normalize(event.target.value); }}
+      className="w-36"
+    />
   );
 }
 
