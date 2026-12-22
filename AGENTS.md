@@ -15,3 +15,4 @@
 - Use the native HTML dialog for GitHub help to avoid introducing a new Radix optimizer dependency into an already running preview.
 - Keep mobile time-range editing in `src/components/time-range-input.tsx`, preserving focused drafts and using synchronous pointer actions so iPhone input is not rewritten or blurred by its tools.
 - Keep annual overview calculations in the browser-safe timesheet library and separate worked hours from carry-in hours to avoid counting transfers as newly worked time.
+- Keep signed carry-in editing in a focused local draft so incomplete minus and decimal input is not replaced by calculated values.
