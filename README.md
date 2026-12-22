@@ -19,7 +19,9 @@ Eine browserbasierte Monatsvorlage zum Erfassen von Arbeitszeiten, Pausen und Be
 ### Vormonat & laufender Saldo
 - **Vormonatsübersicht:** Gearbeitete Stunden, bezahlte Überstunden, Endsaldo und Auszahlung des Vormonats werden angezeigt.
 - **Laufender Plus-/Minussaldo:** Der Saldo läuft automatisch von Monat zu Monat und kann auch manuell als positiver oder negativer Übertrag eingetragen werden. Er entspricht „Übertrag hinein + Ist-Stunden − 43 Stunden“.
+- **Eingabe mit Vorzeichen:** Das Übertragsfeld akzeptiert Komma oder Punkt und auch Zwischenstände wie `-` oder `-5,`; die **±**-Taste wechselt das Vorzeichen. Der Button **Saldo aus Vormonat übernehmen** stellt den automatisch fortgeführten Wert wieder ein.
 - **Minusstunden zuerst:** Frühere Minusstunden werden ausgeglichen, bevor neue Stunden zu 12 € entstehen. Nur tatsächlich gearbeitete Stunden werden ausgezahlt; eingehende Überträge werden nicht erneut vergütet. Leere Monate erzeugen keine Minusstunden.
+- **Jahresübersicht:** Unter dem Stundenzettel zeigt die Tabelle bzw. auf dem Handy Karten für jeden Monat Ist-Stunden, eingehenden Übertrag, Gesamtstunden, Basis, Überstunden, Auszahlung und Endsaldo.
 - **Monatsende ausgewiesen:** Eingehender Übertrag und Saldo am Monatsende erscheinen in der App, der Jahresübersicht, JSON-Sicherungen sowie Excel-, CSV- und PDF-Exporten.
 
 ### Speichern, Monate, Suche
@@ -90,7 +92,7 @@ Die App läuft danach unter <http://localhost:8080>. Ist der Port belegt, schlä
 bun test src/lib        # bzw. npx node --test src/lib/*.test.ts
 ```
 
-Getestet werden die Zeiteingabe (`9.15-15.25`, `9,15-15,25`), die 43-Stunden-Regel, der Vormonatsübertrag, die Suchlogik (Umlaute, Verlauf, Treffer) und die Backup-Validierung (Struktur, Monate, fehlende Monate werden ergänzt, befüllte nie überschrieben).
+Getestet werden die Zeiteingabe (`9.15-15.25`, `9,15-15,25`, `8:00-16:00`), die 43-Stunden-Regel, der laufende Plus-/Minussaldo einschließlich negativer Überträge und nicht erneut ausgezahlter Plusüberträge, die Jahresübersicht, die Suchlogik (Umlaute, Verlauf, Treffer) und die Backup-Validierung (Struktur, Monate, fehlende Monate werden ergänzt, befüllte nie überschrieben).
 
 ### 5. Produktions-Build erstellen und testen
 
@@ -153,6 +155,8 @@ Die Logik liegt ausschließlich in `src/lib/timesheet.ts` und ist damit von der 
 
 ```text
 src/
+├── components/
+│   └── time-range-input.tsx  # Mobile Zeiteingabe mit Trennzeichen- und Löschtaste
 ├── lib/
 │   ├── timesheet.ts          # Berechnungslogik, Speicherung, Excel-/PDF-Export
 │   ├── timesheet-search.ts   # Suche & Suchverlauf (browser-safe, separat testbar)
