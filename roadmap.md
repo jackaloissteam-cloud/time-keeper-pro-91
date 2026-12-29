@@ -1,5 +1,6 @@
 # Roadmap
 
+- [ ] KI-Kurzfassungen für jeden ausgefüllten Monat in der Jahresübersicht über den Lovable AI Gateway erstellen und anzeigen.
 - [x] Vormonate und Überstundenübersicht unten ergänzt; 2 Std. aus August übernommen und nach Neuladen geprüft, bisherige Auszahlung bleibt unverändert.
 - [x] Handy-Zeiteingabe: feste Trennzeichen-/Löschtasten, direkte Minuten-Eingabe und Tag 5 im mobilen Browser geprüft; echter iPhone-Test bleibt beim Nutzer.
 - [x] Plus-/Minussaldo wie in der Anlage: Minusstunden werden zuerst ausgeglichen, Überträge nicht erneut ausgezahlt, leere Monate erzeugen kein Minus; App, Jahresübersicht, JSON, Excel und einseitiges A4-PDF geprüft. Echter iPhone-Test bleibt beim Nutzer.

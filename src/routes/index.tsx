@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, FileSpreadsheet, FileText, Laptop, Printer, RotateCcw, Search, Upload, X } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { useMutation } from "@tanstack/react-query";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Download, FileSpreadsheet, FileText, Laptop, Printer, RotateCcw, Search, Sparkles, Upload, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +11,7 @@ import { TimeRangeInput } from "@/components/time-range-input";
 import { GithubPrivacyGuide } from "@/components/github-privacy-guide";
 import { addSearchToHistory, removeSearchFromHistory, textMatches } from "@/lib/timesheet-search";
 import { parseBackup, restoreMissingMonths, type MonthMap } from "@/lib/timesheet-backup";
+import { summarizeTimesheetMonths } from "@/lib/timesheet-summaries.functions";
 import {
   type Entry,
   type Settings,
@@ -35,13 +38,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Persönlicher monatlicher Stundenzettel: Zeiten eintragen, Summen, 43-Stunden-Abgleich und Auszahlung werden automatisch berechnet – Daten bleiben nur auf dem eigenen Gerät.",
+          "Persönlicher monatlicher Stundenzettel mit lokaler Speicherung, 43-Stunden-Abgleich und optionalen KI-Kurzfassungen auf Knopfdruck.",
       },
       { property: "og:title", content: "Stundenzettel-Rechner mit 43-Stunden-Regel" },
       {
         property: "og:description",
         content:
-          "Zeiten eintragen, Überstunden ab 43 Stunden automatisch berechnen und als Excel oder PDF sichern – lokal auf dem eigenen Gerät.",
+          "Zeiten eintragen, Überstunden ab 43 Stunden berechnen, lokal sichern und auf Knopfdruck kurze KI-Zusammenfassungen erstellen.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -227,6 +230,10 @@ function Timesheet() {
     ...months,
     [settings.month]: { entries, carryOverHours: carryOver },
   }, settings), [months, entries, settings, carryOver]);
+  useEffect(() => {
+    setSummaries({});
+    setSummaryError("");
+  }, [overview]);
   const currentOverview = overview.find((row) => row.month === settings.month);
   // Ohne manuelle Vorgabe läuft der Saldo automatisch aus dem Vormonat weiter.
   const effectiveCarryOver = currentOverview?.carryOverHours ?? carryOver;
@@ -237,6 +244,21 @@ function Timesheet() {
   const yearPay = overview.reduce((sum, row) => sum + row.totalPay, 0);
   const [transferNotice, setTransferNotice] = useState("");
   const overCap = totals.overtimeHours > 0;
+  const [summaries, setSummaries] = useState<Record<string, string>>({});
+  const [summaryError, setSummaryError] = useState("");
+  const summarize = useServerFn(summarizeTimesheetMonths);
+  const summaryMutation = useMutation({
+    mutationFn: summarize,
+    onSuccess: (result) => {
+      if (result.error) {
+        setSummaryError(result.error);
+        return;
+      }
+      setSummaries(result.summaries);
+      setSummaryError("");
+    },
+    onError: () => setSummaryError("Die KI-Zusammenfassung konnte nicht erstellt werden. Bitte versuche es später erneut."),
+  });
 
   const update = (id: string, patch: Partial<Entry>) => {
     setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
@@ -245,6 +267,41 @@ function Timesheet() {
   const resetMonth = () => {
     if (!confirm("Alle Einträge dieses Monats löschen?")) return;
     setEntries(buildMonthEntries(settings.month));
+  };
+
+  const createSummaries = () => {
+    const all: MonthMap = {
+      ...months,
+      [settings.month]: { month: settings.month, employee: settings.employee, entries, carryOverHours: carryOver },
+    };
+    const payload = overview.filter((row) => row.populated).map((row) => {
+      const source = all[row.month];
+      return {
+        month: row.month,
+        entries: (source?.entries ?? [])
+          .filter((entry) => entry.start || entry.end || entry.note || entry.breakMinutes)
+          .map((entry) => ({
+            date: entry.date,
+            start: entry.start,
+            end: entry.end,
+            breakMinutes: entry.breakMinutes,
+            note: entry.note.slice(0, 2000),
+            hours: entryHours(entry),
+          })),
+        workedHours: row.workedHours,
+        carryOverHours: row.carryOverHours,
+        balanceHours: row.balanceHours,
+        baseHours: row.baseHours,
+        overtimeHours: row.overtimeHours,
+        totalPay: row.totalPay,
+      };
+    });
+    if (!payload.length) {
+      setSummaryError("Noch keine ausgefüllten Monate zum Zusammenfassen vorhanden.");
+      return;
+    }
+    setSummaryError("");
+    summaryMutation.mutate({ data: { months: payload } });
   };
 
   const exportCsv = () => {
@@ -314,7 +371,7 @@ function Timesheet() {
           </p>
           <p className="no-print mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Laptop className="size-3.5" />
-            Nur auf diesem Gerät gespeichert – keine Daten werden geteilt.
+            Lokal gespeichert · KI-Kurzfassung nur auf Knopfdruck.
           </p>
         </div>
         <div className="no-print flex flex-wrap gap-2">
@@ -769,7 +826,22 @@ function Timesheet() {
       </section>
 
       <section aria-label="Jahresübersicht mit Überstunden" className="no-print mt-8 border-t border-border pt-6">
-        <h2 className="text-xl font-bold">Vormonate und laufender Saldo · {settings.month.slice(0, 4)}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">Vormonate und laufender Saldo · {settings.month.slice(0, 4)}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Die KI fasst ausgefüllte Monate kurz zusammen; die berechneten Stundenwerte bleiben maßgeblich.</p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={summaryMutation.isPending || !overview.some((row) => row.populated)}
+            onClick={createSummaries}
+          >
+            <Sparkles /> {summaryMutation.isPending ? "Zusammenfassen …" : Object.keys(summaries).length ? "Neu zusammenfassen" : "KI-Kurzfassung"}
+          </Button>
+        </div>
+        {summaryError && <p role="alert" className="mt-3 text-sm text-destructive">{summaryError}</p>}
         <div className="mt-4 divide-y divide-border md:hidden">
           {overview.map((row) => (
             <div key={row.month} className="py-4">
@@ -794,6 +866,11 @@ function Timesheet() {
                     setTransferNotice(`Saldo von ${formatHours(row.balanceHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
                   }}
                 >Saldo übernehmen</Button>}
+                {summaries[row.month] && (
+                  <p className="mt-3 rounded-md bg-secondary/60 p-3 text-sm">
+                    <span className="font-medium">KI-Kurzfassung:</span> {summaries[row.month]}
+                  </p>
+                )}
               </> : <p className="mt-1 text-sm text-muted-foreground">–</p>}
             </div>
           ))}
@@ -814,24 +891,33 @@ function Timesheet() {
               ))}</tr>
             </thead>
             <tbody>{overview.map((row) => (
-              <tr key={row.month} className={`border-b border-border ${row.month === settings.month ? "bg-secondary" : ""}`}>
-                <td className="px-3 py-2 font-medium">{formatMonth(row.month)}</td>
-                {[row.workedHours, row.carryOverHours, row.balanceHours, row.baseHours, row.overtimeHours].map((value, index) => (
-                  <td key={index} className="px-3 py-2 text-right">{row.populated ? formatHours(value) : "–"}</td>
-                ))}
-                <td className="px-3 py-2 text-right">{row.populated ? formatEuro(row.totalPay) : "–"}</td>
-                <td className="px-3 py-2">
-                  {row.populated && row.month < settings.month && (
-                    <Button variant="outline" size="sm"
-                      aria-label={`Saldo aus ${formatMonth(row.month)} übernehmen`}
-                      onClick={() => {
-                        setCarryOver(row.balanceHours);
-                        setTransferNotice(`Saldo von ${formatHours(row.balanceHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
-                      }}
-                    >Übernehmen</Button>
-                  )}
-                </td>
-              </tr>
+              <Fragment key={row.month}>
+                <tr className={`border-b border-border ${row.month === settings.month ? "bg-secondary" : ""}`}>
+                  <td className="px-3 py-2 font-medium">{formatMonth(row.month)}</td>
+                  {[row.workedHours, row.carryOverHours, row.balanceHours, row.baseHours, row.overtimeHours].map((value, index) => (
+                    <td key={index} className="px-3 py-2 text-right">{row.populated ? formatHours(value) : "–"}</td>
+                  ))}
+                  <td className="px-3 py-2 text-right">{row.populated ? formatEuro(row.totalPay) : "–"}</td>
+                  <td className="px-3 py-2">
+                    {row.populated && row.month < settings.month && (
+                      <Button variant="outline" size="sm"
+                        aria-label={`Saldo aus ${formatMonth(row.month)} übernehmen`}
+                        onClick={() => {
+                          setCarryOver(row.balanceHours);
+                          setTransferNotice(`Saldo von ${formatHours(row.balanceHours)} Std. aus ${formatMonth(row.month)} übernommen. Der bisherige Übertrag wurde ersetzt.`);
+                        }}
+                      >Übernehmen</Button>
+                    )}
+                  </td>
+                </tr>
+                {summaries[row.month] && (
+                  <tr className="border-b border-border bg-secondary/40">
+                    <td colSpan={8} className="px-3 py-3 text-sm font-normal">
+                      <span className="font-medium">KI-Kurzfassung:</span> {summaries[row.month]}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}</tbody>
             <tfoot className="bg-secondary font-semibold">
               <tr><td className="px-3 py-3">Jahr</td><td className="px-3 py-3 text-right">{formatHours(yearWorked)}</td>
@@ -844,7 +930,7 @@ function Timesheet() {
       </section>
 
       <p className="mt-6 text-xs text-muted-foreground">
-        Eingaben werden automatisch nur in diesem Browser gespeichert – nichts wird geteilt.
+        Eingaben werden automatisch nur in diesem Browser gespeichert. Für eine KI-Kurzfassung werden die ausgefüllten Monatsdaten erst auf Knopfdruck an den Lovable AI Gateway übermittelt.
         Schichten über Mitternacht (z. B. 22:00 – 05:00) werden korrekt berechnet.
       </p>
     </main>
